@@ -627,6 +627,11 @@ static GRIP: rune::Icon = rune::Icon {
     view: 16.,
     body: r#"<circle cx="5.5" cy="4.5" r="1.15" fill="currentColor"/><circle cx="10.5" cy="4.5" r="1.15" fill="currentColor"/><circle cx="5.5" cy="8" r="1.15" fill="currentColor"/><circle cx="10.5" cy="8" r="1.15" fill="currentColor"/><circle cx="5.5" cy="11.5" r="1.15" fill="currentColor"/><circle cx="10.5" cy="11.5" r="1.15" fill="currentColor"/>"#,
 };
+static GRIP_H: rune::Icon = rune::Icon {
+    name: "shelf-grip-h",
+    view: 16.,
+    body: r#"<circle cx="4.5" cy="6" r="1.1" fill="currentColor"/><circle cx="8" cy="6" r="1.1" fill="currentColor"/><circle cx="11.5" cy="6" r="1.1" fill="currentColor"/><circle cx="4.5" cy="10" r="1.1" fill="currentColor"/><circle cx="8" cy="10" r="1.1" fill="currentColor"/><circle cx="11.5" cy="10" r="1.1" fill="currentColor"/>"#,
+};
 
 fn copy_selected(s: &mut State, tx: &mut Tx) {
     if let Some(e) = s.entries.get(s.selected)
@@ -877,7 +882,7 @@ fn thumbnail_area(s: &State) -> Option<[f32; 4]> {
     let side = s.dock.orientation.is_vertical();
     let areas = if side {
         let rail_x = side_rail_x(s);
-        vec![[rail_x + 10., SIDE_MARGIN_Y + 38., 56., 206.]]
+        vec![[rail_x + 10., SIDE_MARGIN_Y + 41., 56., 196.]]
     } else {
         let mut areas = vec![[TOP_PAD_X + 12., TOP_PAD_TOP + 10., 110., 30.]];
         if s.expanded {
@@ -1076,7 +1081,7 @@ fn side_view(s: &State) -> El {
 
     let mut shell = glass_shell(shell_x, SIDE_MARGIN_Y, card_w, SIDE_CARD_H, card_r, ambient);
 
-    // 1. Top Rail Header (status dot + native drag grip + monospace counter + click-to-toggle).
+    // 1. Top Rail Header: centered drag grip on row 1, status dot + counter aligned to the 56pt column on row 2.
     let status_col = c(if s.paused { 0xf59e0b } else { 0x34d399 });
     let count_str = if s.entries.is_empty() {
         "0/0".into()
@@ -1085,42 +1090,45 @@ fn side_view(s: &State) -> El {
     };
     shell = shell
         .child(
-            el().key("side-header-toggle")
-                .absolute(rail_local_x + 6., 8.)
-                .size(64., 24.)
-                .radius(7.)
-                .hit()
-                .cursor(rune::Cursor::Pointer)
-                .hover(c(0xffffff).alpha(0.06))
-                .on_press_tx(toggle)
-                .child(
-                    el().absolute(6., 8.)
-                        .size(7., 7.)
-                        .radius(3.5)
-                        .fill(status_col)
-                        .shadow(0., 6., status_col.alpha(0.75)),
-                )
-                .child(
-                    mono_label(count_str, 9.5, 500., c(0xffffff).alpha(0.58)).absolute(40., 5.5),
-                ),
-        )
-        .child(
             el().key("notch-header")
-                .absolute(rail_local_x + 21., 8.)
-                .size(26., 24.)
-                .radius(7.)
+                .absolute(rail_local_x + 18., 5.)
+                .size(40., 14.)
+                .radius(6.)
                 .hit()
                 .cursor(rune::Cursor::Grab)
                 .hover(c(0xffffff).alpha(0.10))
                 .help("Drag to move anywhere on screen")
                 .on_drag(on_window_drag)
                 .center()
-                .child(rune::icon(&GRIP, 13.).color(c(0xffffff).alpha(0.42))),
+                .child(rune::icon(&GRIP_H, 14.).color(c(0xffffff).alpha(0.46))),
+        )
+        .child(
+            el().key("side-header-toggle")
+                .absolute(rail_local_x + 10., 21.)
+                .size(56., 16.)
+                .radius(6.)
+                .hit()
+                .cursor(rune::Cursor::Pointer)
+                .hover(c(0xffffff).alpha(0.06))
+                .on_press_tx(toggle)
+                .child(
+                    el().absolute(2., 5.)
+                        .size(6., 6.)
+                        .radius(3.)
+                        .fill(status_col)
+                        .shadow(0., 5., status_col.alpha(0.75)),
+                )
+                .child(
+                    el().absolute(11., 0.)
+                        .size(45., 16.)
+                        .center()
+                        .child(mono_label(count_str, 9., 500., c(0xffffff).alpha(0.64))),
+                ),
         );
 
     // 2. Vertical 4-Up Thumbnail Strip (56x44 rounded-xl cards, exact match to demo).
-    let pitch = 52.;
-    let strip_h = 206.;
+    let pitch = 50.;
+    let strip_h = 196.;
     let offset = if s.entries.is_empty() {
         0.
     } else {
@@ -1134,7 +1142,7 @@ fn side_view(s: &State) -> El {
     };
     let mut strip = el()
         .key("thumbnail-strip")
-        .absolute(rail_local_x + 10., 38.)
+        .absolute(rail_local_x + 10., 41.)
         .size(56., strip_h)
         .clip_fade_linear(0., fade_t, 0., fade_b);
     if s.entries.is_empty() {
@@ -1170,7 +1178,6 @@ fn side_view(s: &State) -> El {
                 ),
             )
             .key(format!("image-{slot}"))
-            .opacity(if active { 1. } else { 0.56 })
             .hit()
             .cursor(rune::Cursor::Grab)
             .on_press(move |s: &mut State| {
@@ -1208,43 +1215,47 @@ fn side_view(s: &State) -> El {
                 .child(sans_label(hide_label, 10.5, 500., c(0xf8fafc))),
         );
     } else {
-        let nav_btn = |icon: &'static rune::Icon, x: f32, enabled: bool, tip: &'static str| {
-            let mut b = el()
-                .absolute(x, 256.)
-                .size(17., 28.)
-                .radius(8.)
-                .continuous_corners()
-                .fill(c(0xffffff).alpha(0.10))
-                .border(0.7, c(0xffffff).alpha(0.15))
-                .hit()
-                .label(tip)
-                .center()
-                .child(rune::icon(icon, 13.).color(c(0xf8fafc)));
-            if enabled {
-                b = b
-                    .cursor(rune::Cursor::Pointer)
-                    .hover(c(0xffffff).alpha(0.18))
-                    .press_scale(0.94);
-            } else {
-                b = b.disabled(true).opacity(0.35);
-            }
-            b
-        };
+        let nav_btn =
+            |icon: &'static rune::Icon, x: f32, y: f32, w: f32, h: f32, enabled: bool, tip: &'static str| {
+                let mut b = el()
+                    .absolute(x, y)
+                    .size(w, h)
+                    .radius(8.)
+                    .continuous_corners()
+                    .fill(c(0xffffff).alpha(0.10))
+                    .border(0.7, c(0xffffff).alpha(0.15))
+                    .hit()
+                    .label(tip)
+                    .center()
+                    .child(rune::icon(icon, 13.).color(c(0xf8fafc)));
+                if enabled {
+                    b = b
+                        .cursor(rune::Cursor::Pointer)
+                        .hover(c(0xffffff).alpha(0.18))
+                        .press_scale(0.94);
+                } else {
+                    b = b.disabled(true).opacity(0.35);
+                }
+                b
+            };
         shell = shell
             .child(
-                nav_btn(&UP, rail_local_x + 9., has_prev, "Previous page")
+                nav_btn(&UP, rail_local_x + 10., 242., 26., 20., has_prev, "Previous page")
                     .key("select-previous")
                     .on_press(|s: &mut State| s.page_rail(false)),
             )
             .child(
-                nav_btn(&DOWN, rail_local_x + 29., has_next, "Next page")
+                nav_btn(&DOWN, rail_local_x + 40., 242., 26., 20., has_next, "Next page")
                     .key("select-next")
                     .on_press(|s: &mut State| s.page_rail(true)),
             )
             .child(
                 nav_btn(
                     if right { &LEFT } else { &RIGHT },
-                    rail_local_x + 49.,
+                    rail_local_x + 10.,
+                    266.,
+                    56.,
+                    20.,
                     true,
                     "Expand shelf",
                 )
@@ -1505,7 +1516,6 @@ fn view(s: &State, _: &mut Cx<State>) -> El {
                 ),
             )
             .key(format!("compact-image-{i}"))
-            .opacity(if active { 1. } else { 0.56 })
             .hit()
             .cursor(rune::Cursor::Grab)
             .on_press(move |s: &mut State| {
@@ -1723,7 +1733,6 @@ fn view(s: &State, _: &mut Cx<State>) -> El {
                     ),
                 )
                 .key(format!("image-{i}"))
-                .opacity(if active { 1. } else { 0.48 })
                 .hit()
                 .cursor(rune::Cursor::Grab)
                 .on_press(move |s: &mut State| {
@@ -2393,5 +2402,55 @@ mod tests {
                 "Free after {edge:?} must keep {expected_root} layout"
             );
         }
+    }
+
+    #[test]
+    fn side_rail_header_fits_200_of_200_without_overflow() {
+        let mut s = State::new();
+        s.demo = true;
+        s.fixtures();
+        let base = s.entries[0].png.clone();
+        while s.entries.len() < store::MAX_ITEMS {
+            let i = s.entries.len();
+            s.entries.push(Entry {
+                path: PathBuf::from(format!("Item_{i}.png")),
+                png: base.clone(),
+                image: None,
+                size: (640, 400),
+                bytes_len: 1024,
+                ambient: 0x38bdf8,
+                has_alpha: false,
+            });
+        }
+        s.dock.set_edge(docking::Edge::Left);
+        s.selected = store::MAX_ITEMS - 1;
+        let size = shelf_size(&s);
+        let mut rt = rune::Runtime::new(s, view, size, rune::Env::new(true, 1.));
+        rt.frame(0.);
+
+        let rail_left = SIDE_MARGIN_EDGE;
+        let rail_right = SIDE_MARGIN_EDGE + SIDE_RAIL_W;
+        for key in ["notch-header", "side-header-toggle"] {
+            let r = rt
+                .elements()
+                .into_iter()
+                .find(|e| e.key.as_deref() == Some(key))
+                .unwrap()
+                .rect;
+            assert!(
+                r[0] >= rail_left + 8. && r[0] + r[2] <= rail_right - 8.,
+                "{key} must stay cleanly inside the 76pt rail: {r:?}"
+            );
+        }
+        let counter = rt
+            .elements()
+            .into_iter()
+            .find(|e| e.text.as_deref() == Some("200/200"))
+            .expect("200/200 counter must render")
+            .rect;
+        assert!(
+            counter[0] >= rail_left + 16. && counter[0] + counter[2] <= rail_right - 8.,
+            "200/200 counter must not clip against the rail edge: {counter:?}"
+        );
     }
 }

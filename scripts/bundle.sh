@@ -15,9 +15,9 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 <key>CFBundleIconFile</key><string>AppIcon</string>
 <key>CFBundleName</key><string>Image Shelf</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>0.5.4</string>
+<key>CFBundleShortVersionString</key><string>0.5.5</string>
 <key>LSMinimumSystemVersion</key><string>13.0</string>
-<key>CFBundleVersion</key><string>15</string>
+<key>CFBundleVersion</key><string>16</string>
 <key>NSHighResolutionCapable</key><true/>
 </dict></plist>
 PLIST

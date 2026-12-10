@@ -3,7 +3,7 @@ mod store;
 mod water;
 use rune::{
     AppSpec, ClipboardContent, ClipboardImage, Color, Cx, DragItem, El, Family, Image, ImageCache,
-    MotionIntent, Shape, Spring, SystemMaterial, TextStyle, Transition, Tx, Waker, el, text,
+    Shape, Spring, SystemMaterial, TextStyle, Transition, Tx, Waker, el, text,
 };
 use std::{
     path::{Path as FsPath, PathBuf},
@@ -908,7 +908,7 @@ fn ripple(s: &mut State) {
 fn toggle(s: &mut State, tx: &mut Tx) {
     s.ripples.clear();
     s.expanded = !s.expanded;
-    tx.motion(Spring::bouncy(0.38, 0.12));
+    tx.motion(Spring::smooth(0.18, 0.0));
     tx.resize_window(shelf_size(s));
     tx.wake_after(Duration::from_millis(16));
 }
@@ -945,7 +945,7 @@ fn menu_action(s: &mut State, picked: Option<&str>, tx: &mut Tx) {
     if s.menu_restore_compact {
         s.menu_restore_compact = false;
         s.expanded = false;
-        tx.motion(Spring::bouncy(0.38, 0.12));
+        tx.motion(Spring::smooth(0.18, 0.0));
         tx.resize_window(shelf_size(s));
         tx.wake_after(Duration::from_millis(16));
     }
@@ -1027,8 +1027,7 @@ fn glass_shell(x: f32, y: f32, w: f32, h: f32, r: f32, ambient: u32) -> El {
         .system_material(SystemMaterial::Glass)
         .fill(c(0x141824).alpha(0.76))
         .shadow(10., 26., c(0x000000).alpha(0.48))
-        .motion(Spring::bouncy(0.38, 0.12))
-        .motion_intent(MotionIntent::OVERSHOOT)
+        .motion(Spring::smooth(0.18, 0.0))
         // Explicit smoked-quartz tint over native NSGlassEffectView.
         .child(
             el().absolute(0., 0.)
@@ -1178,6 +1177,7 @@ fn side_view(s: &State) -> El {
                 ),
             )
             .key(format!("image-{slot}"))
+            .motion(Spring::NONE)
             .hit()
             .cursor(rune::Cursor::Grab)
             .on_press(move |s: &mut State| {
@@ -1271,10 +1271,7 @@ fn side_view(s: &State) -> El {
             .key("side-studio")
             .absolute(studio_x, 0.)
             .size(SIDE_EXPANDED_CARD_W - SIDE_RAIL_W, SIDE_CARD_H)
-            .transition(
-                Transition::blur_replace()
-                    .combined(Transition::offset(if right { 12. } else { -12. }, 0.)),
-            );
+            .transition(Transition::opacity());
 
         if let Some(e) = s.entries.get(s.selected) {
             studio = studio
@@ -1590,7 +1587,7 @@ fn view(s: &State, _: &mut Cx<State>) -> El {
             .key("expanded-studio")
             .absolute(0., COMPACT_CARD_H)
             .size(EXPANDED_CARD_W, EXPANDED_CARD_H - COMPACT_CARD_H)
-            .transition(Transition::blur_replace().combined(Transition::offset(0., -10.)))
+            .transition(Transition::opacity())
             // Specular horizontal divider (`from-transparent via-white/20 to-transparent`).
             .child(
                 el().absolute(12., 0.)

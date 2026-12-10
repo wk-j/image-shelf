@@ -6,7 +6,7 @@ An image clipboard shelf for macOS, built with Rust + [Rune](https://github.com/
 
 - Local, persistent image history with deduplication.
 - Smoked-quartz **Liquid Glass** floating top capsule or vertical dock at the left/right screen edge (`NSGlassEffectView` / `NSVisualEffectView` with ambient image color bleed).
-- Spring-animated expand/collapse morphing, 3-up compact strip, split studio loupe + 3×2 mini-pager inspector, alpha checkerboard for transparent PNGs, and GPU water-wave feedback.
+- Smooth expand/collapse morphing, 3-up compact strip, split studio loupe + 3×2 mini-pager inspector, and alpha checkerboard for transparent PNGs.
 - One-click **Copy** button, or drag images directly into compatible apps.
 - No server, telemetry, or text clipboard history.
 
@@ -41,6 +41,6 @@ Images stay in `~/Library/Application Support/Image Shelf/images`. Storage is us
 
 History is limited to **200 images / 512 MB**, with **32 MB / 40 MP per image**. Capture stops when full; existing images are not automatically deleted. Uninstalling preserves history.
 
-Drop support depends on the destination app and has not been verified across apps; copying and pasting is the fallback. Water effects are limited to the thumbnail area; previews and controls stay still. The island may overlap menu-bar content. No automatic launch at login.
+Drop support depends on the destination app and has not been verified across apps; copying and pasting is the fallback. The island may overlap menu-bar content. No automatic launch at login.
 
 Native multi-monitor dragging has not been verified. Side docks can overlap a macOS Dock placed on the same edge.

@@ -1,6 +1,5 @@
 mod docking;
 mod store;
-mod water;
 use rune::{
     AppSpec, ClipboardContent, ClipboardImage, Color, Cx, DragItem, El, Family, Image, ImageCache,
     Shape, Spring, SystemMaterial, TextStyle, Transition, Tx, Waker, el, text,
@@ -170,9 +169,7 @@ const SIDE_WIN_H: f32 = SIDE_CARD_H + SIDE_MARGIN_Y * 2.;
 struct State {
     dock: docking::Dock,
     entries: Vec<Entry>,
-    pointer: [f32; 2],
     clock: f64,
-    ripples: Vec<([f32; 2], f64, [f32; 4])>,
     cache: ImageCache,
     thumbs: Option<Thumbs>,
     dir: PathBuf,
@@ -207,9 +204,7 @@ impl State {
         let mut s = Self {
             dock: docking::Dock::default(),
             entries: vec![],
-            pointer: [160., 30.],
             clock: 0.,
-            ripples: vec![],
             cache: ImageCache::new(Arc::new(|| {})),
             thumbs: None,
             dir,
@@ -556,11 +551,7 @@ fn poll(s: &mut State, t: f64, tx: &mut Tx) -> bool {
         tx.resize_window_instant(shelf_size(s));
         tx.wake_after(Duration::from_millis(16));
     }
-    let animating = loaded || orientation_changed || !s.ripples.is_empty();
-    s.ripples.retain(|(_, start, _)| t - start < 0.8);
-    if !s.ripples.is_empty() {
-        tx.wake_after(Duration::from_millis(16));
-    }
+    let animating = loaded || orientation_changed;
     if s.demo || s.paused || s.pending {
         return animating;
     }
@@ -863,50 +854,7 @@ fn wheel(s: &mut State, event: rune::WheelEvent, tx: &mut Tx) -> bool {
     true
 }
 
-fn side_rail_x(s: &State) -> f32 {
-    let win_w = shelf_size(s).0;
-    if s.dock.orientation.is_right() {
-        win_w - SIDE_MARGIN_EDGE - SIDE_RAIL_W
-    } else {
-        SIDE_MARGIN_EDGE
-    }
-}
-
-// Coordinates are in window points. Only thumbnail areas refract;
-// loupe preview, buttons, headers and outer margins never refract.
-fn thumbnail_area(s: &State) -> Option<[f32; 4]> {
-    if s.entries.is_empty() {
-        return None;
-    }
-    let p = s.pointer;
-    let side = s.dock.orientation.is_vertical();
-    let areas = if side {
-        let rail_x = side_rail_x(s);
-        vec![[rail_x + 10., SIDE_MARGIN_Y + 41., 56., 196.]]
-    } else {
-        let mut areas = vec![[TOP_PAD_X + 12., TOP_PAD_TOP + 10., 110., 30.]];
-        if s.expanded {
-            areas.push([TOP_PAD_X + 276., TOP_PAD_TOP + 132., 106., 60.]);
-        }
-        areas
-    };
-    areas
-        .into_iter()
-        .find(|r| p[0] >= r[0] && p[0] < r[0] + r[2] && p[1] >= r[1] && p[1] < r[1] + r[3])
-}
-
-fn ripple(s: &mut State) {
-    let Some(area) = thumbnail_area(s) else {
-        return;
-    };
-    if s.ripples.len() >= 5 {
-        s.ripples.remove(0);
-    }
-    s.ripples.push((s.pointer, s.clock, area));
-}
-
 fn toggle(s: &mut State, tx: &mut Tx) {
-    s.ripples.clear();
     s.expanded = !s.expanded;
     tx.motion(Spring::smooth(0.18, 0.0));
     tx.resize_window(shelf_size(s));
@@ -993,7 +941,6 @@ fn shelf_size(s: &State) -> (f32, f32) {
 }
 
 fn set_edge(s: &mut State, edge: docking::Edge, tx: &mut Tx) {
-    s.ripples.clear();
     docking::place(&mut s.dock, edge);
     tx.resize_window_instant(shelf_size(s));
     tx.wake_after(Duration::from_millis(16));
@@ -1181,7 +1128,6 @@ fn side_view(s: &State) -> El {
             .hit()
             .cursor(rune::Cursor::Grab)
             .on_press(move |s: &mut State| {
-                ripple(s);
                 s.selected = slot;
             })
             .drag_out(move |s: &State| s.drag(slot))
@@ -1383,10 +1329,8 @@ fn side_view(s: &State) -> El {
 
     el().key("side-dock")
         .size(win_w, win_h)
-        .on_pointer_move(|s: &mut State, p| s.pointer = [p.x, p.y])
         .on_wheel(wheel)
         .on_secondary_press(|s: &mut State, press: rune::PointerPress, tx| {
-            s.ripples.clear();
             if !s.expanded {
                 s.menu_restore_compact = true;
                 s.expanded = true;
@@ -1402,7 +1346,6 @@ fn side_view(s: &State) -> El {
             tx.wake_after(Duration::from_millis(150));
         })
         .child(shell)
-        .child(rune::effect(77).size(win_w, win_h).effect_backdrop(true))
 }
 
 fn view(s: &State, _: &mut Cx<State>) -> El {
@@ -1516,7 +1459,6 @@ fn view(s: &State, _: &mut Cx<State>) -> El {
             .hit()
             .cursor(rune::Cursor::Grab)
             .on_press(move |s: &mut State| {
-                ripple(s);
                 s.selected = i;
             })
             .drag_out(move |s: &State| s.drag(i))
@@ -1733,7 +1675,6 @@ fn view(s: &State, _: &mut Cx<State>) -> El {
                 .hit()
                 .cursor(rune::Cursor::Grab)
                 .on_press(move |s: &mut State| {
-                    ripple(s);
                     s.selected = i;
                 })
                 .drag_out(move |s: &State| s.drag(i))
@@ -1788,10 +1729,8 @@ fn view(s: &State, _: &mut Cx<State>) -> El {
 
     el().key("notch")
         .size(win_w, win_h)
-        .on_pointer_move(|s: &mut State, p| s.pointer = [p.x, p.y])
         .on_wheel(wheel)
         .on_secondary_press(|s: &mut State, press: rune::PointerPress, tx| {
-            s.ripples.clear();
             s.menu_host = true;
             tx.resize_window_instant(shelf_size(s));
             tx.wake_after(Duration::from_millis(16));
@@ -1799,7 +1738,6 @@ fn view(s: &State, _: &mut Cx<State>) -> El {
             tx.wake_after(Duration::from_millis(150));
         })
         .child(shell)
-        .child(rune::effect(77).size(win_w, win_h).effect_backdrop(true))
 }
 
 fn main() {
@@ -1818,11 +1756,6 @@ fn main() {
             ("right-expanded", |s| {
                 s.dock.set_edge(docking::Edge::Right);
                 s.expanded = true;
-            }),
-            ("water", |s| {
-                s.expanded = true;
-                s.pointer = [TOP_PAD_X + 28., TOP_PAD_TOP + 24.];
-                ripple(s);
             }),
         ],
         ..AppSpec::new(
@@ -1852,7 +1785,6 @@ fn main() {
         docking::place(&mut d, docking::Edge::Top);
         let _ = window;
     })
-    .compositor(water::Water::default())
     .run();
 }
 
@@ -1923,92 +1855,6 @@ mod tests {
     }
 
     #[test]
-    fn water_is_thumbnail_only_in_every_layout() {
-        for edge in [
-            docking::Edge::Top,
-            docking::Edge::Left,
-            docking::Edge::Right,
-        ] {
-            for expanded in [false, true] {
-                let mut s = State::new();
-                s.demo = true;
-                s.fixtures();
-                s.dock.set_edge(edge);
-                s.expanded = expanded;
-                let size = shelf_size(&s);
-                let mut rt = rune::Runtime::new(s, view, size, rune::Env::new(true, 1.));
-                rt.frame(0.);
-                let side = edge != docking::Edge::Top;
-                let rail = side_rail_x(&rt.state);
-
-                // 1. Clicking a thumbnail triggers water refraction.
-                let (x, y) = if side {
-                    (rail + 32., SIDE_MARGIN_Y + 58.)
-                } else {
-                    (TOP_PAD_X + 28., TOP_PAD_TOP + 24.)
-                };
-                rt.pointer_move(x, y);
-                rt.pointer_down(x, y);
-                rt.pointer_up(x, y);
-                rt.frame(0.016);
-                assert_eq!(rt.state.ripples.len(), 1, "thumbnail {edge:?}/{expanded}");
-                let area = rt.state.ripples[0].2;
-                assert!(
-                    x >= area[0] && x < area[0] + area[2] && y >= area[1] && y < area[1] + area[3]
-                );
-                rt.state.ripples.clear();
-
-                // 2. Clicking Copy / navigation controls never triggers water.
-                let card_w = if expanded {
-                    EXPANDED_CARD_W
-                } else {
-                    COMPACT_CARD_W
-                };
-                let (x, y) = if side {
-                    (rail + 36., SIDE_MARGIN_Y + 268.)
-                } else {
-                    (TOP_PAD_X + card_w - 72., TOP_PAD_TOP + 24.)
-                };
-                rt.pointer_move(x, y);
-                rt.pointer_down(x, y);
-                rt.pointer_up(x, y);
-                rt.frame(0.016);
-                assert!(rt.state.ripples.is_empty(), "controls {edge:?}/{expanded}");
-
-                // 3. Clicking the expanded preview loupe never triggers water.
-                if expanded {
-                    let (x, y) = if side {
-                        (
-                            if edge == docking::Edge::Right {
-                                SIDE_MARGIN_INWARD + 120.
-                            } else {
-                                SIDE_MARGIN_EDGE + SIDE_RAIL_W + 120.
-                            },
-                            140.,
-                        )
-                    } else {
-                        (TOP_PAD_X + 120., TOP_PAD_TOP + 140.)
-                    };
-                    rt.pointer_move(x, y);
-                    rt.pointer_down(x, y);
-                    rt.pointer_up(x, y);
-                    rt.frame(0.016);
-                    assert!(rt.state.ripples.is_empty(), "preview {edge:?}");
-                }
-
-                // 4. Drag grip never triggers water.
-                rt.state.pointer = if side {
-                    [rail + 34., SIDE_MARGIN_Y + 18.]
-                } else {
-                    [TOP_PAD_X + card_w / 2., TOP_PAD_TOP + 5.]
-                };
-                ripple(&mut rt.state);
-                assert!(rt.state.ripples.is_empty(), "header {edge:?}");
-            }
-        }
-    }
-
-    #[test]
     fn demo_drag_has_png_and_never_fake_file() {
         let mut s = State::new();
         s.demo = true;
@@ -2043,7 +1889,7 @@ mod tests {
         rt.frame(1. / 60.);
         assert_eq!(rt.state.selected, 1);
 
-        // With 6 items all fitting on 1 page of the 3x2 grid, clicking `Next ›` is a no-op and never triggers water.
+        // With 6 items all fitting on 1 page of the 3x2 grid, clicking `Next ›` is a no-op.
         let next_btn_x = TOP_PAD_X + 266. + 90.;
         let next_btn_y = TOP_PAD_TOP + COMPACT_CARD_H + 11. + 174.;
         rt.pointer_move(next_btn_x, next_btn_y);
@@ -2054,7 +1900,6 @@ mod tests {
             rt.state.selected, 1,
             "single-page Next button stays on page 1"
         );
-        assert!(rt.state.ripples.is_empty());
 
         rt.state.clock += 0.3;
         rt.wheel_xy(TOP_PAD_X + 300., TOP_PAD_TOP + 150., -99999., 0.);
@@ -2064,12 +1909,6 @@ mod tests {
         rt.wheel_xy(TOP_PAD_X + 300., TOP_PAD_TOP + 150., 99999., 0.);
         rt.frame(1. / 60.);
         assert_eq!(rt.state.selected, 1);
-
-        rt.state.pointer = [TOP_PAD_X + 28., TOP_PAD_TOP + 24.];
-        for _ in 0..10 {
-            ripple(&mut rt.state);
-        }
-        assert_eq!(rt.state.ripples.len(), 5, "bounded transient effects");
 
         rt.state.clock += 0.3;
         rt.wheel_event(

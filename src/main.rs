@@ -547,16 +547,16 @@ fn poll(s: &mut State, t: f64, tx: &mut Tx) -> bool {
             tx.wake_after(Duration::from_millis(30));
         }
     }
-    let old_edge = s.dock.edge;
+    let old_orientation = s.dock.orientation;
     if docking::tick(&mut s.dock) {
         tx.wake_after(Duration::from_millis(16));
     }
-    let edge_changed = old_edge != s.dock.edge;
-    if edge_changed {
+    let orientation_changed = old_orientation != s.dock.orientation;
+    if orientation_changed {
         tx.resize_window_instant(shelf_size(s));
         tx.wake_after(Duration::from_millis(16));
     }
-    let animating = loaded || edge_changed || !s.ripples.is_empty();
+    let animating = loaded || orientation_changed || !s.ripples.is_empty();
     s.ripples.retain(|(_, start, _)| t - start < 0.8);
     if !s.ripples.is_empty() {
         tx.wake_after(Duration::from_millis(16));
@@ -860,7 +860,7 @@ fn wheel(s: &mut State, event: rune::WheelEvent, tx: &mut Tx) -> bool {
 
 fn side_rail_x(s: &State) -> f32 {
     let win_w = shelf_size(s).0;
-    if s.dock.edge == docking::Edge::Right {
+    if s.dock.orientation.is_right() {
         win_w - SIDE_MARGIN_EDGE - SIDE_RAIL_W
     } else {
         SIDE_MARGIN_EDGE
@@ -874,7 +874,7 @@ fn thumbnail_area(s: &State) -> Option<[f32; 4]> {
         return None;
     }
     let p = s.pointer;
-    let side = matches!(s.dock.edge, docking::Edge::Left | docking::Edge::Right);
+    let side = s.dock.orientation.is_vertical();
     let areas = if side {
         let rail_x = side_rail_x(s);
         vec![[rail_x + 10., SIDE_MARGIN_Y + 38., 56., 206.]]
@@ -962,7 +962,7 @@ fn menu_action(s: &mut State, picked: Option<&str>, tx: &mut Tx) {
 }
 
 fn shelf_size(s: &State) -> (f32, f32) {
-    if matches!(s.dock.edge, docking::Edge::Left | docking::Edge::Right) {
+    if s.dock.orientation.is_vertical() {
         (
             if s.expanded {
                 SIDE_EXPANDED_WIN_W
@@ -1055,7 +1055,7 @@ fn glass_rim(w: f32, h: f32, r: f32) -> El {
 
 fn side_view(s: &State) -> El {
     let (win_w, win_h) = shelf_size(s);
-    let right = s.dock.edge == docking::Edge::Right;
+    let right = s.dock.orientation.is_right();
     let card_w = if s.expanded {
         SIDE_EXPANDED_CARD_W
     } else {
@@ -1385,7 +1385,7 @@ fn side_view(s: &State) -> El {
                 tx.resize_window_instant(shelf_size(s));
                 tx.wake_after(Duration::from_millis(16));
             }
-            let x = if s.dock.edge == docking::Edge::Left {
+            let x = if !s.dock.orientation.is_right() {
                 92.
             } else {
                 16.
@@ -1398,7 +1398,7 @@ fn side_view(s: &State) -> El {
 }
 
 fn view(s: &State, _: &mut Cx<State>) -> El {
-    if matches!(s.dock.edge, docking::Edge::Left | docking::Edge::Right) {
+    if s.dock.orientation.is_vertical() {
         return side_view(s);
     }
     let (win_w, win_h) = shelf_size(s);
@@ -1803,14 +1803,14 @@ fn main() {
         min_size: Some((SIDE_COMPACT_WIN_W, COMPACT_WIN_H)),
         scenes: &[
             ("expanded", |s| s.expanded = true),
-            ("left", |s| s.dock.edge = docking::Edge::Left),
-            ("right", |s| s.dock.edge = docking::Edge::Right),
+            ("left", |s| s.dock.set_edge(docking::Edge::Left)),
+            ("right", |s| s.dock.set_edge(docking::Edge::Right)),
             ("left-expanded", |s| {
-                s.dock.edge = docking::Edge::Left;
+                s.dock.set_edge(docking::Edge::Left);
                 s.expanded = true;
             }),
             ("right-expanded", |s| {
-                s.dock.edge = docking::Edge::Right;
+                s.dock.set_edge(docking::Edge::Right);
                 s.expanded = true;
             }),
             ("water", |s| {
@@ -1927,7 +1927,7 @@ mod tests {
                 let mut s = State::new();
                 s.demo = true;
                 s.fixtures();
-                s.dock.edge = edge;
+                s.dock.set_edge(edge);
                 s.expanded = expanded;
                 let size = shelf_size(&s);
                 let mut rt = rune::Runtime::new(s, view, size, rune::Env::new(true, 1.));
@@ -2154,7 +2154,7 @@ mod tests {
         }
 
         // 1. Side dock expanded rail: scroll down to anchor 5 (showing 5, 6, 7, 8), then click slot #3 (index 7).
-        s.dock.edge = docking::Edge::Left;
+        s.dock.set_edge(docking::Edge::Left);
         s.expanded = true;
         s.step_to(8); // rail anchor = 5 (showing 5..=8)
         let size = shelf_size(&s);
@@ -2195,7 +2195,7 @@ mod tests {
 
         // 2. Top expanded 3x2 grid & 3-up capsule: step to 8 (grid_start=3, quick_start=6), click grid cell & quick slot.
         let mut s2 = rt.state;
-        s2.dock.edge = docking::Edge::Top;
+        s2.dock.set_edge(docking::Edge::Top);
         s2.expanded = true;
         s2.step_to(8);
         let mut rt2 = rune::Runtime::new(
@@ -2326,7 +2326,7 @@ mod tests {
 
         // 2. Side dock expanded rail: ↓ / ↑ pages by 4 (0 -> 4 -> 8 -> 4 -> 0).
         let mut s2 = rt.state;
-        s2.dock.edge = docking::Edge::Left;
+        s2.dock.set_edge(docking::Edge::Left);
         s2.expanded = true;
         s2.scroll = 0.;
         s2.selected = 0;
@@ -2357,5 +2357,41 @@ mod tests {
         rt2.pointer_up(up_x, side_y);
         rt2.frame(1. / 60.);
         assert_eq!((rt2.state.scroll as usize, rt2.state.selected), (4, 4));
+    }
+
+    #[test]
+    fn floating_freely_preserves_current_orientation_in_view() {
+        for (edge, expected_root, expected_size) in [
+            (
+                docking::Edge::Top,
+                "notch",
+                (COMPACT_WIN_W, COMPACT_WIN_H),
+            ),
+            (
+                docking::Edge::Left,
+                "side-dock",
+                (SIDE_COMPACT_WIN_W, SIDE_WIN_H),
+            ),
+            (
+                docking::Edge::Right,
+                "side-dock",
+                (SIDE_COMPACT_WIN_W, SIDE_WIN_H),
+            ),
+        ] {
+            let mut s = State::new();
+            s.demo = true;
+            s.fixtures();
+            s.dock.set_edge(edge);
+            s.dock.set_edge(docking::Edge::Free);
+            assert_eq!(shelf_size(&s), expected_size);
+            let mut rt = rune::Runtime::new(s, view, expected_size, rune::Env::new(true, 1.));
+            rt.frame(0.);
+            assert!(
+                rt.elements()
+                    .into_iter()
+                    .any(|e| e.key.as_deref() == Some(expected_root)),
+                "Free after {edge:?} must keep {expected_root} layout"
+            );
+        }
     }
 }

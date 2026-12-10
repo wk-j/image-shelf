@@ -1,11 +1,26 @@
 //! Screen-edge placement in AppKit points, independent of Retina scale.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Edge {
     #[default]
     Top,
     Left,
     Right,
     Free,
+}
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Orientation {
+    #[default]
+    Horizontal,
+    VerticalLeft,
+    VerticalRight,
+}
+impl Orientation {
+    pub fn is_vertical(self) -> bool {
+        matches!(self, Self::VerticalLeft | Self::VerticalRight)
+    }
+    pub fn is_right(self) -> bool {
+        self == Self::VerticalRight
+    }
 }
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Rect {
@@ -44,25 +59,10 @@ fn snapped(mut r: Rect, screen: Rect, visible: Rect, edge: Edge) -> Rect {
     r
 }
 
-fn target(r: Rect, screen: Rect, visible: Rect, p: (f64, f64)) -> Edge {
-    if (p.0 - screen.x).abs() <= 18. || (r.x - screen.x).abs() <= 18. {
-        Edge::Left
-    } else if (p.0 - screen.x - screen.w).abs() <= 18.
-        || (r.x + r.w - screen.x - screen.w).abs() <= 18.
-    {
-        Edge::Right
-    } else if (p.1 - screen.y - screen.h).abs() <= 24.
-        || (p.1 - visible.y - visible.h).abs() <= 18.
-        || (r.y + r.h - visible.y - visible.h).abs() <= 18.
-    {
-        Edge::Top
-    } else {
-        Edge::Free
-    }
-}
 #[derive(Default)]
 pub struct Dock {
     pub edge: Edge,
+    pub orientation: Orientation,
     anchor: Option<(Rect, Rect)>,
     last_frame: Option<Rect>,
     drag_origin: Option<(Rect, (f64, f64))>,
@@ -72,6 +72,32 @@ impl Dock {
     #[cfg(test)]
     pub fn is_dragging(&self) -> bool {
         self.moving
+    }
+    pub fn set_edge(&mut self, edge: Edge) {
+        self.edge = edge;
+        match edge {
+            Edge::Top => self.orientation = Orientation::Horizontal,
+            Edge::Left => self.orientation = Orientation::VerticalLeft,
+            Edge::Right => self.orientation = Orientation::VerticalRight,
+            Edge::Free => {}
+        }
+    }
+    fn finish_drag(&mut self, r: Rect, screen: Rect, visible: Rect) -> Rect {
+        self.edge = Edge::Free;
+        self.anchor = Some((screen, visible));
+        let placed = snapped(r, screen, visible, Edge::Free);
+        self.last_frame = Some(placed);
+        placed
+    }
+    fn reposition(&self, prev: Option<Rect>, mut r: Rect, screen: Rect, visible: Rect) -> Rect {
+        if self.edge == Edge::Free
+            && self.orientation.is_right()
+            && let Some(old) = prev
+            && old.w != r.w
+        {
+            r.x = old.x + old.w - r.w;
+        }
+        snapped(r, screen, visible, self.edge)
     }
     fn observe(&mut self, r: Rect, mouse_down: bool) -> (bool, bool) {
         let resizing = self
@@ -138,9 +164,9 @@ mod native {
     }
     // Side docks stay shadowless: a window-server shadow traced from the
     // translucent shape smears its edge.
-    unsafe fn shadow(w: *mut AnyObject, edge: Edge) {
+    unsafe fn shadow(w: *mut AnyObject, orientation: Orientation) {
         unsafe {
-            let on = !matches!(edge, Edge::Left | Edge::Right);
+            let on = !orientation.is_vertical();
             let _: () = msg_send![w, setHasShadow: objc2::runtime::Bool::new(on)];
         }
     }
@@ -151,7 +177,7 @@ mod native {
     }
     pub fn place(dock: &mut Dock, edge: Edge) {
         if rune::is_headless() {
-            dock.edge = edge;
+            dock.set_edge(edge);
             return;
         }
         unsafe {
@@ -161,11 +187,11 @@ mod native {
             }
             let r = frame(w);
             if let Some((screen, visible)) = screens((r.x + r.w / 2., r.y + r.h / 2.)) {
-                dock.edge = edge;
+                dock.set_edge(edge);
                 dock.drag_origin = None;
                 dock.moving = false;
                 dock.anchor = Some((screen, visible));
-                shadow(w, edge);
+                shadow(w, dock.orientation);
                 let r = snapped(r, screen, visible, edge);
                 move_to(w, r);
                 dock.last_frame = Some(r);
@@ -233,16 +259,12 @@ mod native {
             }
             let r = frame(w);
             let p: NSPoint = msg_send![class!(NSEvent), mouseLocation];
-            let old_edge = dock.edge;
             if let Some((screen, visible)) = screens((p.x, p.y)) {
-                dock.edge = target(r, screen, visible, (p.x, p.y));
-                dock.anchor = Some((screen, visible));
-                shadow(w, dock.edge);
-                let placed = snapped(r, screen, visible, dock.edge);
+                shadow(w, dock.orientation);
+                let placed = dock.finish_drag(r, screen, visible);
                 move_to(w, placed);
-                dock.last_frame = Some(placed);
             }
-            dock.edge != old_edge
+            false
         }
     }
     pub fn tick(dock: &mut Dock) -> bool {
@@ -260,6 +282,7 @@ mod native {
             if initialized {
                 dock.anchor = screens((r.x + r.w / 2., r.y + r.h / 2.));
             }
+            let prev = dock.last_frame;
             let (resizing, moved) = dock.observe(r, buttons & 1 != 0);
             if buttons & 1 != 0 {
                 return dock.moving;
@@ -267,17 +290,20 @@ mod native {
             let settled = dock.moving;
             if dock.moving {
                 dock.moving = false;
-                let p: NSPoint = msg_send![class!(NSEvent), mouseLocation];
                 if let Some((screen, visible)) = screens((r.x + r.w / 2., r.y + r.h / 2.)) {
-                    dock.edge = target(r, screen, visible, (p.x, p.y));
+                    dock.edge = Edge::Free;
                     dock.anchor = Some((screen, visible));
-                    shadow(w, dock.edge);
+                    shadow(w, dock.orientation);
                 }
             }
             if (moved || resizing || settled || initialized)
                 && let Some((screen, visible)) = dock.anchor
             {
-                let placed = snapped(r, screen, visible, dock.edge);
+                let placed = if resizing {
+                    dock.reposition(prev, r, screen, visible)
+                } else {
+                    snapped(r, screen, visible, dock.edge)
+                };
                 move_to(w, placed);
                 dock.last_frame = Some(placed);
             }
@@ -354,9 +380,6 @@ mod tests {
         assert_eq!((left.x, left.y), (-1920., 443.));
         let right = snapped(r, screen, visible, Edge::Right);
         assert_eq!(right.x, -324.);
-        assert_eq!(target(r, screen, visible, (-1910., 500.)), Edge::Left);
-        assert_eq!(target(r, screen, visible, (-10., 500.)), Edge::Right);
-        assert_eq!(target(r, screen, visible, (-1000., 1080.)), Edge::Top);
         assert!(contains(screen, (-1500., 700.)));
     }
     #[test]
@@ -379,24 +402,10 @@ mod tests {
             let top = snapped(r, s, v, Edge::Top);
             assert_eq!((top.x, top.y), (798., 1055. - h));
         }
-        assert_eq!(
-            target(
-                Rect {
-                    x: 800.,
-                    y: 500.,
-                    w: 324.,
-                    h: 52.
-                },
-                s,
-                v,
-                (900., 500.)
-            ),
-            Edge::Free
-        );
     }
 
     #[test]
-    fn free_drop_anywhere_on_screen_preserves_position() {
+    fn dragging_keeps_current_orientation_and_position_anywhere() {
         let s = Rect {
             x: 0.,
             y: 0.,
@@ -404,15 +413,88 @@ mod tests {
             h: 1080.,
         };
         let v = Rect { h: 1055., ..s };
-        let dropped = Rect {
-            x: 420.,
-            y: 410.,
-            w: 336.,
-            h: 72.,
+
+        for (initial_edge, expected_orientation, dropped) in [
+            (
+                Edge::Top,
+                Orientation::Horizontal,
+                Rect {
+                    x: 8.,
+                    y: 410.,
+                    w: 336.,
+                    h: 72.,
+                },
+            ),
+            (
+                Edge::Left,
+                Orientation::VerticalLeft,
+                Rect {
+                    x: 420.,
+                    y: 700.,
+                    w: 96.,
+                    h: 316.,
+                },
+            ),
+            (
+                Edge::Right,
+                Orientation::VerticalRight,
+                Rect {
+                    x: 1200.,
+                    y: 730.,
+                    w: 96.,
+                    h: 316.,
+                },
+            ),
+        ] {
+            let mut dock = Dock::default();
+            dock.set_edge(initial_edge);
+            assert_eq!(dock.orientation, expected_orientation);
+
+            let placed = dock.finish_drag(dropped, s, v);
+            assert_eq!(dock.edge, Edge::Free);
+            assert_eq!(
+                dock.orientation, expected_orientation,
+                "dragging must keep current orientation"
+            );
+            assert_eq!((placed.x, placed.y), (dropped.x, dropped.y));
+
+            // Explicitly choosing Float freely also keeps current orientation.
+            dock.set_edge(Edge::Free);
+            assert_eq!(dock.orientation, expected_orientation);
+        }
+    }
+
+    #[test]
+    fn floating_vertical_right_keeps_rail_anchored_on_expand_and_collapse() {
+        let s = Rect {
+            x: 0.,
+            y: 0.,
+            w: 1920.,
+            h: 1080.,
         };
-        let edge = target(dropped, s, v, (580., 440.));
-        assert_eq!(edge, Edge::Free);
-        let placed = snapped(dropped, s, v, edge);
-        assert_eq!((placed.x, placed.y), (420., 410.));
+        let v = Rect { h: 1055., ..s };
+        let mut dock = Dock::default();
+        dock.set_edge(Edge::Right);
+
+        let compact = Rect {
+            x: 1200.,
+            y: 400.,
+            w: 96.,
+            h: 316.,
+        };
+        dock.finish_drag(compact, s, v);
+
+        // Expand from 96 -> 384: right edge stays at 1296 (x shifts to 912).
+        let expanded_raw = Rect { w: 384., ..compact };
+        let expanded = dock.reposition(Some(compact), expanded_raw, s, v);
+        assert_eq!((expanded.x, expanded.y), (912., 400.));
+
+        // Collapse from 384 -> 96: right edge stays at 1296 (x returns to 1200).
+        let collapsed_raw = Rect {
+            w: 96.,
+            ..expanded
+        };
+        let collapsed = dock.reposition(Some(expanded), collapsed_raw, s, v);
+        assert_eq!((collapsed.x, collapsed.y), (1200., 400.));
     }
 }
